@@ -1,0 +1,17 @@
+{
+  "name": "职启星 · Career Dreamer",
+  "short_name": "职启星",
+  "description": "探索的终点是继续探索 — 绘制你的职业星图，带着定制 Prompt 去问任何大模型。",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#14110B",
+  "theme_color": "#14110B",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
