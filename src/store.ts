@@ -17,6 +17,7 @@ const LS_KEY = 'careerdreamer.v2'; // v1.1 数据结构升级（24 题/12 价值
 const LS_THEME = 'careerdreamer.theme';
 const LS_SEEN = 'careerdreamer.seenIntro';
 const LS_EXPLORED = 'careerdreamer.explored';
+const LS_HISTORY = 'careerdreamer.history';
 
 interface Persisted {
   profile: Profile;
@@ -25,12 +26,37 @@ interface Persisted {
   results: Results;
 }
 
+/** 历史星图：每次完成测评留档一份完整快照，首页可回看 */
+export interface HistoryEntry {
+  id: string;
+  finishedAt: string;
+  hollandCode: string;
+  topCareers: { name: string; match: number }[];
+  snapshot: Persisted;
+}
+
+const HISTORY_LIMIT = 10;
+
 const loadPersisted = (): Persisted | null => {
   try {
     const raw = localStorage.getItem(LS_KEY);
     return raw ? (JSON.parse(raw) as Persisted) : null;
   } catch { return null; }
 };
+
+const loadHistory = (): HistoryEntry[] => {
+  try {
+    const raw = localStorage.getItem(LS_HISTORY);
+    return raw ? (JSON.parse(raw) as HistoryEntry[]) : [];
+  } catch { return []; }
+};
+
+const topCareersOf = (results: Results): { name: string; match: number }[] =>
+  results.clusters
+    .flatMap((c) => c.careers)
+    .sort((a, b) => b.match - a.match)
+    .slice(0, 3)
+    .map((s) => ({ name: s.career.name, match: s.match }));
 
 /** 已探索标记：careerId → 已复制过的 Prompt 种类 */
 type ExploredMap = Record<string, PromptKind[]>;
@@ -79,6 +105,7 @@ interface AppState {
   results: Results | null;
   selectedCareerId: string | null;
   explored: ExploredMap;
+  history: HistoryEntry[];
   toast: string | null;
 
   setStage: (s: Stage) => void;
@@ -96,6 +123,8 @@ interface AppState {
   importBundle: (b: ExportBundle) => void;
   selectCareer: (id: string | null) => void;
   markExplored: (careerId: string, kind: PromptKind) => void;
+  viewHistoryEntry: (id: string) => void;
+  deleteHistoryEntry: (id: string) => void;
   showToast: (msg: string) => void;
 }
 
@@ -117,6 +146,7 @@ export const useApp = create<AppState>((set, get) => ({
   results: persisted?.results ?? null,
   selectedCareerId: null,
   explored: loadExplored(),
+  history: loadHistory(),
   toast: null,
 
   setStage: (stage) => {
@@ -191,11 +221,24 @@ export const useApp = create<AppState>((set, get) => ({
     };
     const results = computeResults(answers, RIASEC_ITEMS);
     injectUserVectors(values, abilities);
+    const snapshot = { profile, values, abilities, results } satisfies Persisted;
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify({ profile, values, abilities, results } satisfies Persisted));
+      localStorage.setItem(LS_KEY, JSON.stringify(snapshot));
     } catch { /* 存储满时静默降级 —— 结果仍在内存中可用 */ }
+    // 留档历史星图（最多 HISTORY_LIMIT 份，最新在前）
+    const history = [
+      {
+        id: results.finishedAt,
+        finishedAt: results.finishedAt,
+        hollandCode: results.hollandCode,
+        topCareers: topCareersOf(results),
+        snapshot,
+      },
+      ...get().history,
+    ].slice(0, HISTORY_LIMIT);
+    try { localStorage.setItem(LS_HISTORY, JSON.stringify(history)); } catch { /* noop */ }
     clearDraft();
-    set({ results, stage: 'results' });
+    set({ results, history, stage: 'results' });
     window.scrollTo({ top: 0 });
   },
 
@@ -218,6 +261,22 @@ export const useApp = create<AppState>((set, get) => ({
     const next: ExploredMap = { ...cur, [careerId]: [...(cur[careerId] ?? []), kind] };
     try { localStorage.setItem(LS_EXPLORED, JSON.stringify(next)); } catch { /* noop */ }
     set({ explored: next });
+  },
+
+  viewHistoryEntry: (id) => {
+    const entry = get().history.find((h) => h.id === id);
+    if (!entry) return;
+    const { profile, values, abilities, results } = entry.snapshot;
+    injectUserVectors(values, abilities);
+    try { localStorage.setItem(LS_KEY, JSON.stringify(entry.snapshot)); } catch { /* noop */ }
+    set({ profile, values, abilities, results, stage: 'results' });
+    window.scrollTo({ top: 0 });
+  },
+
+  deleteHistoryEntry: (id) => {
+    const history = get().history.filter((h) => h.id !== id);
+    try { localStorage.setItem(LS_HISTORY, JSON.stringify(history)); } catch { /* noop */ }
+    set({ history });
   },
 
   showToast: (msg) => {

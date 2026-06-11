@@ -929,3 +929,89 @@ a { color: var(--brass-bright); text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* ===== 首页 · 航海日志（历史星图留档） ===== */
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.history-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.history-row__main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 20px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+  transition: background 0.2s ease;
+}
+
+.history-row__main:hover {
+  background: color-mix(in srgb, var(--brass) 8%, transparent);
+}
+
+.history-row__code {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 3px;
+  color: var(--brass-bright);
+  flex-shrink: 0;
+}
+
+.history-row__date {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.history-row__careers {
+  font-size: 0.85rem;
+  color: var(--text-dim, var(--text-faint));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.history-row__delete {
+  background: none;
+  border: none;
+  padding: 0 18px;
+  color: var(--text-faint);
+  cursor: pointer;
+  font-size: 0.85rem;
+  transition: color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.history-row__delete:hover {
+  color: var(--cinnabar);
+}
+
+@media (max-width: 640px) {
+  .history-row__main {
+    flex-wrap: wrap;
+    gap: 6px 14px;
+  }
+  .history-row__careers {
+    flex-basis: 100%;
+    white-space: normal;
+  }
+}

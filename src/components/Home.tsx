@@ -41,12 +41,22 @@ const STEPS = [
   { n: 'Ⅳ', t: '扬帆出航', d: '为心动职业生成定制 Prompt，复制后交给任何大模型继续深潜。' },
 ];
 
+const formatHistoryDate = (iso: string) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
 const Home = () => {
   const startQuiz = useApp((s) => s.startQuiz);
   const setStage = useApp((s) => s.setStage);
   const results = useApp((s) => s.results);
   const importBundle = useApp((s) => s.importBundle);
   const showToast = useApp((s) => s.showToast);
+  const history = useApp((s) => s.history);
+  const viewHistoryEntry = useApp((s) => s.viewHistoryEntry);
+  const deleteHistoryEntry = useApp((s) => s.deleteHistoryEntry);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -102,6 +112,39 @@ const Home = () => {
             </div>
           </motion.div>
         </section>
+
+        {/* ===== 航海日志：历史星图 ===== */}
+        {history.length > 0 && (
+          <section className="section">
+            <motion.div className="section__head" {...fadeUp}>
+              <p className="overline">LOGBOOK · 航海日志</p>
+              <h2>过往的星图</h2>
+              <p className="sub">每次绘制都自动留档（最多 10 份），点开即可回看当时的完整结果，对比你的航向变化。</p>
+            </motion.div>
+            <div className="history-list">
+              {history.map((h, i) => (
+                <motion.div
+                  className="card history-row"
+                  key={h.id}
+                  {...fadeUp}
+                  transition={{ ...fadeUp.transition, delay: Math.min(i * 0.06, 0.3) }}>
+                  <button className="history-row__main" onClick={() => viewHistoryEntry(h.id)}>
+                    <span className="history-row__code">{h.hollandCode}</span>
+                    <span className="history-row__date">{formatHistoryDate(h.finishedAt)}</span>
+                    <span className="history-row__careers">
+                      {h.topCareers.map((c) => `${c.name} ${c.match}`).join(' · ')}
+                    </span>
+                  </button>
+                  <button
+                    className="history-row__delete"
+                    onClick={() => deleteHistoryEntry(h.id)}
+                    aria-label="删除这份星图留档"
+                    title="删除这份留档">✕</button>
+                </motion.div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* ===== 航程 ===== */}
         <section className="section">
