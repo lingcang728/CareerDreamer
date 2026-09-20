@@ -63,10 +63,12 @@ const CareerDetail = () => {
   };
 
   const handleModel = async (name: string, url: string) => {
-    await copyText(prompt);
-    if (scored) markExplored(scored.career.id, kind);
+    const ok = await copyText(prompt);
+    if (ok && scored) markExplored(scored.career.id, kind);
     window.open(url, '_blank', 'noopener');
-    showToast(`已复制 Prompt，正在打开 ${name} — 粘贴即可起航`);
+    showToast(ok
+      ? `已复制 Prompt，正在打开 ${name} — 粘贴即可起航`
+      : `复制失败 — 已打开 ${name}，请回本页长按 Prompt 文本手动复制`);
   };
 
   const handleReport = () => {
@@ -114,7 +116,15 @@ const CareerDetail = () => {
                 ] as const).map(([label, v]) => (
                   <div className="bar-row" key={label}>
                     <span>{label}</span>
-                    <div className="track"><i style={{ width: `${v}%` }} /></div>
+                    <div
+                      className="track"
+                      role="progressbar"
+                      aria-label={label}
+                      aria-valuenow={v}
+                      aria-valuemin={0}
+                      aria-valuemax={100}>
+                      <i style={{ width: `${v}%` }} />
+                    </div>
                     <span className="val">{v}</span>
                   </div>
                 ))}
@@ -165,7 +175,7 @@ const CareerDetail = () => {
             <div className="kv">
               {scored.career.entryPaths.map((p, i) => (
                 <div className="row" key={p}>
-                  <span className="k numeral">{['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ'][i]}</span>
+                  <span className="k numeral">{['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ'][i] ?? ''}</span>
                   <span className="v">{p}</span>
                 </div>
               ))}
@@ -189,6 +199,7 @@ const CareerDetail = () => {
                   <button
                     key={p.kind}
                     className={`ptab${kind === p.kind ? ' ptab--on' : ''}${p.cinnabar ? ' ptab--cinnabar' : ''}`}
+                    aria-pressed={kind === p.kind}
                     onClick={() => setKind(p.kind)}>
                     {p.icon} {p.name}{exploredKinds?.includes(p.kind) ? ' ✓' : ''}
                   </button>

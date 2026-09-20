@@ -14,19 +14,37 @@ const ShareCard = ({ open, onClose }: Props) => {
   const profile = useApp((s) => s.profile);
   const showToast = useApp((s) => s.showToast);
   const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   useDialog(open, onClose);
 
   useEffect(() => {
     if (!open || !results) return;
     let alive = true;
+    let objectUrl: string | null = null;
     setUrl(null);
-    renderShareCardAsync(results, profile).then((canvas) => {
-      if (!alive) return;
-      canvasRef.current = canvas;
-      setUrl(canvas.toDataURL('image/png'));
-    });
-    return () => { alive = false; };
+    setFailed(false);
+    renderShareCardAsync(results, profile)
+      .then((canvas) => {
+        if (!alive) return;
+        canvasRef.current = canvas;
+        // 预览用 blob URL 而非 ~3MB 的 dataURL base64；老内核 toBlob 失败时退回 dataURL
+        canvas.toBlob((blob) => {
+          if (!alive) return;
+          if (blob) {
+            objectUrl = URL.createObjectURL(blob);
+            setUrl(objectUrl);
+          } else {
+            setUrl(canvas.toDataURL('image/png'));
+          }
+        }, 'image/png');
+      })
+      // 旧浏览器/资源耗尽会同步抛错 —— 进错误态而不是无限停在"绘制中"
+      .catch(() => { if (alive) setFailed(true); });
+    return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
   }, [open, results, profile]);
 
   const handleDownload = () => {
@@ -66,7 +84,9 @@ const ShareCard = ({ open, onClose }: Props) => {
             <div className="share-modal__preview">
               {url
                 ? <img src={url} alt="职启星分享星卡" />
-                : <p className="share-modal__loading">正在为你绘制星卡 ✦</p>}
+                : <p className="share-modal__loading">
+                    {failed ? '当前浏览器无法绘制星卡 — 请升级后重试' : '正在为你绘制星卡 ✦'}
+                  </p>}
             </div>
             <div className="share-modal__actions">
               <button className="btn btn--brass btn--small" onClick={handleDownload} disabled={!url}>

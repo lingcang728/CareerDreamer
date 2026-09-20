@@ -7,18 +7,34 @@
     <meta name="theme-color" content="#14110B" />
     <meta property="og:title" content="职启星 · Career Dreamer" />
     <meta property="og:description" content="探索的终点是继续探索 — 绘制你的职业星图，带着定制 Prompt 去问任何大模型。" />
+    <meta property="og:image" content="./icon-512.png" />
+    <meta property="og:type" content="website" />
+    <!-- 主题防闪：在样式到达前同步读出已存主题，浅色用户不再先看到一帧深色 -->
+    <script>
+      try {
+        if (localStorage.getItem('careerdreamer.theme') === 'light')
+          document.documentElement.setAttribute('data-theme', 'light');
+      } catch (e) { /* 存储不可用时保持默认深色 */ }
+    </script>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <title>职启星 · Career Dreamer</title>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <div style="padding: 80px 24px; text-align: center; background: #14110b; color: #e9dfc8; min-height: 100vh; font-family: system-ui, sans-serif">
+        <p style="font-size: 1.3rem; margin-bottom: 12px">职启星 · Career Dreamer</p>
+        <p>这是一个纯前端应用，需要启用 JavaScript 才能运行 —— 所有数据都只保存在你的浏览器里。</p>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

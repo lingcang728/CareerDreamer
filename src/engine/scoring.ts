@@ -86,12 +86,12 @@ function scoreCareer(
   const reqs = Object.entries(career.abilities) as [AbilityId, number][];
   let abilitySum = 0;
   let weakest: { id: AbilityId; gap: number } | null = null;
-  let strongest: AbilityId | null = null; let strongestRatio = 0;
+  let strongest: AbilityId | null = null; let strongestHave = 0;
   for (const [id, need] of reqs) {
     const have = abilities[id] ?? 3;
     const ratio = Math.min(1, have / need);
     abilitySum += ratio;
-    if (ratio >= 1 && (strongest === null || have > strongestRatio)) { strongest = id; strongestRatio = have; }
+    if (ratio >= 1 && (strongest === null || have > strongestHave)) { strongest = id; strongestHave = have; }
     const gap = need - have;
     if (gap > 0 && (!weakest || gap > weakest.gap)) weakest = { id, gap };
   }
@@ -99,22 +99,31 @@ function scoreCareer(
 
   // 避雷罗盘：雷区命中只扣分与预警，不参与正向加分。
   // sensitivity(0–2) × intensity(1–3) 求和后温和缩放，单职业最多扣 10 分。
+  // 扣分与具名预警必须对称 —— 凡参与扣分的命中都要能说出名字，
+  // intensity = 1 的轻度命中标注"程度较轻"，按强度降序展示。
   const riskMap = careerRisks(career);
-  const risks: string[] = [];
+  const riskHits: { intensity: number; text: string }[] = [];
   let penaltyRaw = 0;
   for (const k of DEALBREAKER_KEYS) {
     const intensity = riskMap[k] ?? 0;
     const sensitivity = Math.max(0, dealbreakers[k] ?? 0);
     if (intensity === 0 || sensitivity === 0) continue;
     penaltyRaw += sensitivity * intensity;
-    if (intensity >= 2) {
-      risks.push(`${DEALBREAKER_META[k].careerNote}（你标记：${sensitivity === 2 ? '绝对雷区' : '有点介意'}）`);
-    }
+    const tag = sensitivity === 2 ? '绝对雷区' : '有点介意';
+    riskHits.push({
+      intensity,
+      text: intensity >= 2
+        ? `${DEALBREAKER_META[k].careerNote}（你标记：${tag}）`
+        : `${DEALBREAKER_META[k].careerNote}（程度较轻，你标记：${tag}）`,
+    });
   }
+  riskHits.sort((a, b) => b.intensity - a.intensity);
+  const risks = riskHits.map((h) => h.text);
   const riskPenalty = Math.min(10, Math.round(penaltyRaw * 0.8));
 
   const total = 0.52 * interest + 0.24 * valueScore + 0.24 * abilityScore + boost;
-  const match = Math.max(8, Math.min(98, Math.round(total * 100) - riskPenalty));
+  // 先封顶再扣分：避免 98 上限吃掉避雷扣分；下限为 0 —— 分数要说真话
+  const match = Math.max(0, Math.min(98, Math.round(total * 100)) - riskPenalty);
 
   // 可解释理由
   const reasons: string[] = [];
@@ -177,13 +186,17 @@ function computeConfidence(
   const ratings = answers.riasecRatings;
   const neutralRatio = ratings.filter((r) => r === 2).length / Math.max(1, ratings.length);
   if (neutralRatio >= 0.5) {
-    notes.push('超过一半的兴趣题选了「中立」，光谱的形状还很模糊');
+    notes.push('半数及以上的兴趣题选了「中立」，光谱的形状还很模糊');
   }
 
   const sorted = RIASEC_KEYS.map((k) => riasec[k]).sort((a, b) => b - a);
-  if (sorted[0] - sorted[2] <= 10) {
+  if (sorted[0] === sorted[5]) {
+    // 平向量：兴趣对排序完全没有贡献（interest 统一回退 0.4），值得点名
+    notes.push('六个兴趣维度得分完全相同，光谱还没有形状 —— 当前排序主要由价值观与能力驱动');
+  } else if (sorted[0] - sorted[2] <= 10) {
     notes.push('最亮的三颗星亮度相近，代号的排序并不稳固');
-  } else if (sorted[2] - sorted[3] <= 4) {
+  } else if (sorted[2] - sorted[3] <= 7) {
+    // 计分粒度 6.25 分/题 —— 阈值需盖过单题差距，并列之外的"一题之差"也要提示
     notes.push('第三维与第四维只差几分，代号的最后一位随时可能易主');
   }
 

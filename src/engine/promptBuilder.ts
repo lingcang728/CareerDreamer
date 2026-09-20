@@ -2,6 +2,7 @@ import {
   ABILITY_META, DEALBREAKER_KEYS, DEALBREAKER_META, FIELD_MAP, RIASEC_KEYS, RIASEC_META, VALUE_META,
   type AbilityId, type Career, type Profile, type Results, type ScoredCareer, type ValueId,
 } from '../data/types';
+import { sanitizeAbilities, sanitizeValues } from './validate';
 
 // ============================================================================
 //  Prompt 工坊 — 产品的灵魂。
@@ -59,7 +60,7 @@ function profileBlock(profile: Profile, results: Results, sc: ScoredCareer): str
   const { riasec, hollandCode } = results;
   const top3 = hollandCode.split('').map((k) => {
     const key = k as keyof typeof riasec;
-    return `${RIASEC_META[key].name}(${k}) ${riasec[key]}/100`;
+    return `${RIASEC_META[key]?.name ?? k}(${k}) ${riasec[key]}/100`;
   }).join('，');
   const all = RIASEC_KEYS.map((k) => `${k}${riasec[k]}`).join(' / ');
 
@@ -68,8 +69,8 @@ function profileBlock(profile: Profile, results: Results, sc: ScoredCareer): str
     `- 身份：${profile.study} 学生，学科背景：${profile.major}，发展地区倾向：${profile.region}`,
     `- 霍兰德兴趣代码：**${hollandCode}**（前三维：${top3}）`,
     `- 六维全谱：${all}`,
-    `- 我最看重的工作价值（按优先级）：${fmtValues(resultsValues(results, sc))}`,
-    `- 能力自评：${fmtAbilities(resultsAbilities(results, sc))}`,
+    `- 我最看重的工作价值（按优先级）：${fmtValues(_values)}`,
+    `- 能力自评：${fmtAbilities(_abilities)}`,
   ];
   const db = dealbreakerLine(results);
   if (db) lines.push(db);
@@ -79,22 +80,22 @@ function profileBlock(profile: Profile, results: Results, sc: ScoredCareer): str
 
 // 价值观与能力在 Results 里没有冗余存储，从 store 注入；
 // 这里通过模块级 setter 保持 promptBuilder 纯函数式调用的简洁签名。
+// 注入时消毒兜底 —— 外部数据（导入文件/旧快照）不可信任。
 let _values: ValueId[] = [];
 let _abilities: Record<AbilityId, number> = {
   logic: 3, communication: 3, handson: 3, design: 3, organize: 3, data: 3,
   empathy: 3, writing: 3, learning: 3,
 };
 export function injectUserVectors(values: ValueId[], abilities: Record<AbilityId, number>) {
-  _values = values; _abilities = abilities;
+  _values = sanitizeValues(values);
+  _abilities = sanitizeAbilities(abilities);
 }
-const resultsValues = (_r: Results, _s: ScoredCareer) => _values;
-const resultsAbilities = (_r: Results, _s: ScoredCareer) => _abilities;
 
 function careerBlock(career: Career): string {
   return [
     `## 该职业的基础情报（来自「职启星」数据库，供参考，请基于你的知识校正与补充）`,
     `- 职业：${career.name}（${career.nameEn}）—— ${career.tagline}`,
-    `- 细分领域：${FIELD_MAP[career.field].name}（${FIELD_MAP[career.field].blurb}）`,
+    `- 细分领域：${FIELD_MAP[career.field]?.name ?? career.field}（${FIELD_MAP[career.field]?.blurb ?? ''}）`,
     `- 日常切片：${career.dayInLife}`,
     `- 核心技能：${career.skills.join('、')}`,
     `- 常见入行路径：${career.entryPaths.join('；')}`,
@@ -203,7 +204,7 @@ ${c}
 
 ## 输出骨架（严格按此结构）
 1. **画像复述**：两三句话确认你理解了我是谁。
-2. **基准画像**：根据你对市场的了解，一个能拿到这个岗位 offer 的应届生通常长什么样？（学历背景 / 技能栈 / 项目或实习 / 证书 / 软素质，分条列出；中国（${profile.region.includes('海外') ? '及海外' : ''}）市场为主）
+2. **基准画像**：根据你对市场的了解，一个能拿到这个岗位 offer 的应届生通常长什么样？（学历背景 / 技能栈 / 项目或实习 / 证书 / 软素质，分条列出；中国（${(profile.region ?? '').includes('海外') ? '及海外' : ''}）市场为主）
 3. **差距对照表**：用表格列出【岗位要求 | 我的现状（根据画像推断，可标注"信息不足请补充"）| 差距等级（无/小/中/大）】。
 4. **优先级排序**：把所有"中"与"大"差距按【补齐性价比 = 重要程度 ÷ 所需时间】排序，说明排序理由。
 5. **补齐行动卡**：对前 3 项差距，各给一张行动卡：具体动作 → 预计耗时 → 完成的判定标准 → 能写进简历的一句话成果描述。

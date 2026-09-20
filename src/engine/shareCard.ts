@@ -84,12 +84,27 @@ function drawBackground(ctx: CanvasRenderingContext2D, seed: string) {
   ctx.strokeRect(46, 46, W - 92, H - 92);
 }
 
+/** 圆角矩形路径 —— roundRect 是 Chrome 99+/Safari 16+/FF 112+ 才有的 API，
+    老内核用 arcTo 手写等效路径（arcTo 是 Canvas 1.0 时代的全兼容接口） */
+function traceRoundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number, r: number,
+) {
+  if (typeof ctx.roundRect === 'function') { ctx.roundRect(x, y, w, h, r); return; }
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
 /** 朱砂印章 —— 「职启星」竖排一列，右侧缀星 */
 function drawSeal(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
   ctx.save();
   ctx.fillStyle = C.cinnabar;
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 10);
+  traceRoundRect(ctx, x, y, w, h, 10);
   ctx.fill();
   ctx.fillStyle = C.bgDeep;
   ctx.textAlign = 'center';
@@ -135,12 +150,13 @@ function drawRadar(
   }
   ctx.restore();
 
-  // 数据多边形
+  // 数据多边形（scoreOf 兜底非有限值 —— 外部传入的数据不可全信）
+  const scoreOf = (k: RiasecKey) => Math.max(0.06, Math.min(1, (Number.isFinite(scores[k]) ? scores[k] : 0) / 100));
   ctx.save();
   ctx.beginPath();
   RIASEC_KEYS.forEach((k, i) => {
     const a = angleOf(i);
-    const f = Math.max(0.06, scores[k] / 100);
+    const f = scoreOf(k);
     const x = cx + Math.cos(a) * radius * f;
     const y = cy + Math.sin(a) * radius * f;
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
@@ -154,7 +170,7 @@ function drawRadar(
   // 顶点星
   RIASEC_KEYS.forEach((k, i) => {
     const a = angleOf(i);
-    const f = Math.max(0.06, scores[k] / 100);
+    const f = scoreOf(k);
     const x = cx + Math.cos(a) * radius * f;
     const y = cy + Math.sin(a) * radius * f;
     ctx.beginPath();
@@ -173,10 +189,10 @@ function drawRadar(
     const ly = cy + Math.sin(a) * (radius + 56);
     ctx.font = `500 26px ${SANS}`;
     ctx.fillStyle = C.dim;
-    ctx.fillText(`${RIASEC_META[k].name} ${k}`, lx, ly);
+    ctx.fillText(`${RIASEC_META[k]?.name ?? k} ${k}`, lx, ly);
     ctx.font = `600 24px ${SERIF}`;
     ctx.fillStyle = C.brassBright;
-    ctx.fillText(String(scores[k]), lx, ly + 32);
+    ctx.fillText(String(Math.round(scoreOf(k) * 100)), lx, ly + 32);
   });
   ctx.restore();
 }
@@ -201,7 +217,10 @@ export function renderShareCard(results: Results, profile: Profile): HTMLCanvasE
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
+  // context 配额耗尽等极端场景下 getContext 会返回 null ——
+  // 显式抛出让调用方走 catch 错误态，而不是在下一行莫名崩掉
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas 2d context unavailable');
 
   drawBackground(ctx, results.hollandCode + results.finishedAt);
 
@@ -223,7 +242,7 @@ export function renderShareCard(results: Results, profile: Profile): HTMLCanvasE
   const codeKeys = results.hollandCode.split('') as RiasecKey[];
   ctx.fillStyle = C.text;
   ctx.font = `500 30px ${SANS}`;
-  ctx.fillText(codeKeys.map((k) => `${RIASEC_META[k].name}型(${k})`).join('  ×  '), W / 2, 378);
+  ctx.fillText(codeKeys.map((k) => `${RIASEC_META[k]?.name ?? k}型(${k})`).join('  ×  '), W / 2, 378);
 
   // 画像 chips 行
   const chips = [profile.study, profile.major, profile.region].filter(Boolean).join(' · ');
@@ -270,7 +289,7 @@ export function renderShareCard(results: Results, profile: Profile): HTMLCanvasE
     const nameW = ctx.measureText(name).width;
     ctx.fillStyle = C.faint;
     ctx.font = `400 24px ${SANS}`;
-    ctx.fillText(ellipsize(ctx, FIELD_MAP[sc.career.field].name, scoreLeft - nameX - 24), nameX, y + 34);
+    ctx.fillText(ellipsize(ctx, FIELD_MAP[sc.career.field]?.name ?? sc.career.field, scoreLeft - nameX - 24), nameX, y + 34);
     ctx.textAlign = 'right';
     ctx.fillStyle = C.brassBright;
     ctx.font = `600 40px ${SERIF}`;
@@ -294,7 +313,8 @@ export function renderShareCard(results: Results, profile: Profile): HTMLCanvasE
 
   // ---------- 底部 ----------
   ctx.textAlign = 'center';
-  const date = new Date(results.finishedAt);
+  const parsedDate = new Date(results.finishedAt);
+  const date = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate; // 畸形时间兜底
   const dateLabel = `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, '0')}.${String(date.getDate()).padStart(2, '0')}`;
   ctx.fillStyle = C.dim;
   ctx.font = `500 28px ${SERIF}`;
@@ -306,23 +326,51 @@ export function renderShareCard(results: Results, profile: Profile): HTMLCanvasE
   return canvas;
 }
 
-/** 等待网页字体就绪后再渲染，避免 canvas 回退到默认字体 */
+/** 等待网页字体就绪后再渲染，避免 canvas 回退到默认字体。
+    fonts.ready 只等"已被布局触发加载"的字体 —— 星卡用到的字重若尚未被页面
+    排版引用过就不会进加载队列，因此逐个点名 fonts.load 才可靠。 */
 export async function renderShareCardAsync(results: Results, profile: Profile): Promise<HTMLCanvasElement> {
-  try { await document.fonts.ready; } catch { /* 字体 API 不可用时直接渲染 */ }
+  try {
+    await Promise.allSettled([
+      document.fonts.load('700 100px "Noto Serif SC"', '职启星'),
+      document.fonts.load('600 32px "Noto Serif SC"', '职启星'),
+      document.fonts.load('500 24px "Noto Serif SC"', '职启星'),
+      document.fonts.load('500 24px "Noto Sans SC"', '职启星'),
+      document.fonts.load('400 20px "Noto Sans SC"', '职启星'),
+      document.fonts.load('500 20px "JetBrains Mono"', 'CELESTIAL ATLAS'),
+      document.fonts.load('400 18px "JetBrains Mono"', '0123/100'),
+      document.fonts.ready,
+    ]);
+  } catch { /* 字体 API 不可用时直接渲染 */ }
   return renderShareCard(results, profile);
 }
 
 export function downloadCard(canvas: HTMLCanvasElement, filename: string) {
-  const a = document.createElement('a');
-  a.href = canvas.toDataURL('image/png');
-  a.download = filename;
-  a.click();
+  canvas.toBlob((blob) => {
+    const a = document.createElement('a');
+    if (blob) {
+      // blob URL 比 ~3–4MB 的 dataURL base64 峰值省一倍内存
+      const url = URL.createObjectURL(blob);
+      a.href = url;
+      a.download = filename;
+      a.click();
+      // 延迟吊销：个别内核在 click 返回后才真正去读 URL
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } else {
+      a.href = canvas.toDataURL('image/png'); // toBlob 失败的兜底
+      a.download = filename;
+      a.click();
+    }
+  }, 'image/png');
 }
 
 export async function copyCardToClipboard(canvas: HTMLCanvasElement): Promise<boolean> {
   try {
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (!blob || !navigator.clipboard || typeof ClipboardItem === 'undefined') return false;
+    if (!navigator.clipboard || typeof ClipboardItem === 'undefined') return false;
+    // 同步把 toBlob 的 Promise 塞进 ClipboardItem —— Safari 要求 clipboard.write
+    // 发生在用户手势窗口期内，先 await toBlob 再 write 会被判过期拒绝
+    const blob = new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'));
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
     return true;
   } catch {

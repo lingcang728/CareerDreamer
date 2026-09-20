@@ -298,7 +298,7 @@ export const EDUCATION_CAREERS: Career[] = [
     abilities: { communication: 5, writing: 5, learning: 4 },
     tagline: '在联合国的会议室里代表一种立场',
     dayInLife: '写项目文件、协调成员国意见、出差项目国实地评估，邮件横跨六种官方语言。',
-    cn: { salary: '視职级（P 级起薪约 $50k+ 免税）', outlook: '竞争激烈', note: '国家推送渠道（JPO）扩大，国际组织人才库建设提速。' },
+    cn: { salary: '¥35 万+（视职级，P 级起薪美元免税）', outlook: '竞争激烈', note: '国家推送渠道（JPO）扩大，国际组织人才库建设提速。' },
     us: { salary: '$60k–110k（免税+福利）', outlook: '竞争激烈', note: 'UN/世行竞争极激烈，实习与 YPP 考试是主通道。' },
     entryPaths: ['国际关系/发展学硕士', 'JPO 项目选派', 'UN 实习 + 顾问合同爬梯'],
     skills: ['多语言能力', '项目管理', '外交沟通', '发展议题知识', '跨文化生存力'],

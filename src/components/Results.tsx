@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useApp } from '../store';
 import { CLUSTER_MAP } from '../data/clusters';
@@ -32,8 +32,25 @@ const Results = () => {
   const showToast = useApp((s) => s.showToast);
   const [open, setOpen] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  // 到达结果页时焦点落在代号标题上 —— 读屏用户即刻知道星图已生成
+  const focusTitle = useCallback((el: HTMLHeadingElement | null) => {
+    el?.focus({ preventScroll: true });
+  }, []);
 
-  if (!results) return null;
+  // 异常兜底：正常路径进不来这里（所有入口都携带 results），但坏数据/旧快照
+  // 一旦被清键就可能撞上 —— 给一条出路而不是只剩顶栏的白屏
+  if (!results) {
+    return (
+      <main className="shell results" id="main">
+        <div className="part-intro" style={{ paddingTop: 80 }}>
+          <span className="numeral">✦</span>
+          <h2>这里还没有星图</h2>
+          <p>先完成一次测评，这片星空才会亮起。</p>
+          <button className="btn btn--brass" onClick={startQuiz}>开始绘制我的星图</button>
+        </div>
+      </main>
+    );
+  }
   const openId = open ?? results.clusters[0]?.cluster;
 
   const codeKeys = results.hollandCode.split('') as RiasecKey[];
@@ -56,14 +73,14 @@ const Results = () => {
   };
 
   return (
-    <main className="shell results">
+    <main className="shell results" id="main">
       {/* ===== 星座代号 ===== */}
       <motion.section
         className="code-banner"
         initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}>
         <span className="overline">YOUR CONSTELLATION · 你的星座代号</span>
-        <h1>{results.hollandCode}</h1>
+        <h1 ref={focusTitle} tabIndex={-1}>{results.hollandCode}</h1>
         <p className="decode">
           {codeKeys.map((k, i) => (
             <span key={k}>
@@ -93,7 +110,15 @@ const Results = () => {
             {RIASEC_KEYS.map((k) => (
               <div className="dim-row" key={k}>
                 <span className="name"><b>{RIASEC_META[k].name}</b> {k}</span>
-                <div className="track"><i style={{ width: `${results.riasec[k]}%` }} /></div>
+                <div
+                  className="track"
+                  role="progressbar"
+                  aria-label={`${RIASEC_META[k].name}型得分`}
+                  aria-valuenow={results.riasec[k]}
+                  aria-valuemin={0}
+                  aria-valuemax={100}>
+                  <i style={{ width: `${results.riasec[k]}%` }} />
+                </div>
                 <span className="val">{results.riasec[k]}</span>
               </div>
             ))}
@@ -166,6 +191,7 @@ const Results = () => {
 
         {results.clusters.map((cr, ci) => {
           const meta = CLUSTER_MAP[cr.cluster];
+          if (!meta) return null; // 校验层之外的纵深防御：未知 cluster id 不炸整页
           const isOpen = openId === cr.cluster;
           return (
             <motion.div className="card cluster-card" key={cr.cluster}
@@ -174,8 +200,9 @@ const Results = () => {
               <button className="cc-head" onClick={() => setOpen(isOpen ? '__none__' : cr.cluster)}>
                 <span className="numeral">{meta.numeral}</span>
                 <span className="names">
-                  <h3>{meta.name}</h3>
-                  <span>{meta.en}</span>
+                  {/* button 内不能嵌 h3 —— 用 span+CSS 模拟标题样式（HTML 校验/SR 友好） */}
+                  <span className="cc-name">{meta.name}</span>
+                  <span className="cc-en">{meta.en}</span>
                 </span>
                 <span className="score">{cr.score}<small>/100</small></span>
                 <span className={`chev${isOpen ? ' chev--open' : ''}`}>▾</span>
@@ -195,13 +222,14 @@ const Results = () => {
                       {groupByField(cr.careers).map(([fid, list]) => (
                         <div className="field-group" key={fid}>
                           <p className="field-head">
-                            <span className="fname">{FIELD_MAP[fid].name}</span>
-                            <span className="fblurb">{FIELD_MAP[fid].blurb}</span>
+                            <span className="fname">{FIELD_MAP[fid]?.name ?? fid}</span>
+                            <span className="fblurb" title={FIELD_MAP[fid]?.blurb ?? ''}>{FIELD_MAP[fid]?.blurb ?? ''}</span>
                           </p>
                           {list.map((sc) => (
                             <button className="career-row" key={sc.career.id} onClick={() => selectCareer(sc.career.id)}>
                               <span className="names">
-                                <h4>
+                                {/* button 内不嵌 h4/p —— span+CSS 模拟（HTML 校验/SR 友好） */}
+                                <span className="cname">
                                   {sc.career.name}
                                   {sc.career.id === topCareerId && <span className="pick-badge" style={{ marginLeft: 10 }}>朱批 · 首选</span>}
                                   {(explored[sc.career.id]?.length ?? 0) > 0 && (
@@ -210,8 +238,8 @@ const Results = () => {
                                   {(sc.risks?.length ?? 0) > 0 && (
                                     <span className="risk-tag" style={{ marginLeft: 10 }}>⚡ 雷区 {sc.risks!.length}</span>
                                   )}
-                                </h4>
-                                <p>{sc.career.tagline}</p>
+                                </span>
+                                <span className="ctag" title={sc.career.tagline}>{sc.career.tagline}</span>
                               </span>
                               <span className="m">{sc.match}<small> 匹配</small></span>
                             </button>

@@ -63,6 +63,10 @@ const IntroParticles = ({ titleWidth }: { titleWidth: number }) => {
     t: 0, active: false, speed: 30, amp: 3, width: 9, life: 1.8,
   })));
   const scratch = useRef(Array.from({ length: MAX_WAVES }, () => ({ radius: 0, amp: 0, glow: 0, width: 9 })));
+  // 波纹采样的输出寄存器 —— 每粒子每帧复用同一对象，避免活跃期上万次/帧的临时分配
+  const wpOut = useRef({ inv: 0, glow: 0 });
+  // 怠速节流累积器：标题落定且波纹散尽后，粒子属性按半频采样（旋转等 transform 仍全帧率）
+  const idleAcc = useRef(0);
 
   // 事件接收：以挂载时的序号为基准，重播时不会误触发旧事件
   const lastWave = useRef(useIntro.getState().wave.seq);
@@ -108,6 +112,7 @@ const IntroParticles = ({ titleWidth }: { titleWidth: number }) => {
     }
     const waveActive = waveCount > 0;
 
+    const out = wpOut.current;
     const wavePush = (x: number, y: number, z: number) => {
       const dist = Math.sqrt(x * x + y * y + z * z) + 1e-3;
       let push = 0, glow = 0;
@@ -119,7 +124,7 @@ const IntroParticles = ({ titleWidth }: { titleWidth: number }) => {
           if (bump > 0) { push += s.amp * bump; glow += s.glow * bump; }
         }
       }
-      return { inv: push / dist, glow };
+      out.inv = push / dist; out.glow = glow;
     };
 
     // 骤缩瞬间的全场闪光包络（标题金闪 + 星云增亮共用）
@@ -127,8 +132,16 @@ const IntroParticles = ({ titleWidth }: { titleWidth: number }) => {
       ? 1 - sinceSnap / FLASH_DUR
       : 0;
 
+    // 停泊怠速：成字落定（弹簧收敛 + 闪光退尽）且没有波纹在场时，
+    // 粒子属性隔帧采样即可 —— 用户读文案期间少烧一半粒子更新/上传开销。
+    // 组旋转等 transform 不在此限，画面仍然流畅。
+    idleAcc.current += d;
+    const skipParticles = mode.current === 'snap' && sinceSnap > 1.8
+      && !waveActive && idleAcc.current < 1 / 30;
+    if (!skipParticles) idleAcc.current = 0;
+
     // ---- 星云：呼吸 + 波纹 + 微闪烁 + 骤缩闪光 ----
-    {
+    if (!skipParticles) {
       const pos = buffers.nbPos.array as Float32Array;
       const col = buffers.nbCol.array as Float32Array;
       const bp = nebula.pos, bc = nebula.col;
@@ -140,9 +153,9 @@ const IntroParticles = ({ titleWidth }: { titleWidth: number }) => {
         let scale = 1 + 0.012 * Math.sin(time * 0.7 - dist * 0.25);
         let glow = 0;
         if (waveActive) {
-          const wp = wavePush(bx, by, bz);
-          scale += wp.inv;
-          glow = wp.glow;
+          wavePush(bx, by, bz);
+          scale += out.inv;
+          glow = out.glow;
         }
         pos[ix] = bx * scale; pos[iy] = by * scale; pos[iz] = bz * scale;
         const tw = (0.82 + 0.26 * Math.sin(time * 1.3 + i * 1.71)) * (1 + glow * 2.2) * kick;
@@ -153,7 +166,7 @@ const IntroParticles = ({ titleWidth }: { titleWidth: number }) => {
     }
 
     // ---- 标题池 ----
-    {
+    if (!skipParticles) {
       const pos = buffers.ttPos.array as Float32Array;
       const col = buffers.ttCol.array as Float32Array;
       const bp = core.pos, bc = core.col;
@@ -171,9 +184,9 @@ const IntroParticles = ({ titleWidth }: { titleWidth: number }) => {
           let z = bp[iz] * tighten + Math.sin(time * fr * 0.79 + ph + 4.2) * amp * 0.6;
           let glow = 0;
           if (waveActive) {
-            const wp = wavePush(x, y, z);
-            x += x * wp.inv; y += y * wp.inv; z += z * wp.inv;
-            glow = wp.glow;
+            wavePush(x, y, z);
+            x += x * out.inv; y += y * out.inv; z += z * out.inv;
+            glow = out.glow;
           }
           pos[ix] = x; pos[iy] = y; pos[iz] = z;
           const tw = (0.85 + 0.3 * Math.sin(time * 1.6 + i * 0.97)) * (1 + glow * 2.2);

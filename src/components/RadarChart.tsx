@@ -20,10 +20,16 @@ const Sparkle = ({ x, y, r }: { x: number; y: number; r: number }) => (
 );
 
 const RadarChart = ({ scores }: { scores: Record<RiasecKey, number> }) => {
-  const ratios = RIASEC_KEYS.map((k) => Math.max(0.06, scores[k] / 100));
+  // 兜底非有限/越界值 —— 持久化层虽已校验，渲染层不再盲信外部数据
+  const ratioOf = (k: RiasecKey) => {
+    const s = scores[k];
+    return Math.max(0.06, Math.min(1, (Number.isFinite(s) ? s : 0) / 100));
+  };
+  const ratios = RIASEC_KEYS.map(ratioOf);
 
   return (
-    <svg viewBox="0 0 320 330" role="img" aria-label="兴趣六维雷达图">
+    <svg viewBox="0 0 320 330" role="img"
+      aria-label={`兴趣六维雷达图：${RIASEC_KEYS.map((k) => `${RIASEC_META[k].name} ${scores[k]} 分`).join('，')}`}>
       {/* 网格环 */}
       {[1, 2 / 3, 1 / 3].map((g) => (
         <polygon key={g} points={polygon(RIASEC_KEYS.map(() => g))}
@@ -53,7 +59,7 @@ const RadarChart = ({ scores }: { scores: Record<RiasecKey, number> }) => {
               {RIASEC_META[k].name}
             </text>
             <text x={x} y={y + 12} fontSize="9" fontFamily="var(--font-mono)" letterSpacing="1.5" fill="var(--text-faint)">
-              {k} · {scores[k]}
+              {k} · {Math.round(ratioOf(k) * 100)}
             </text>
           </g>
         );

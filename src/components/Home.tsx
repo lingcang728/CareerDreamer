@@ -1,8 +1,9 @@
-import { useRef, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import { motion } from 'framer-motion';
 import { useApp } from '../store';
 import { PROMPT_KINDS } from '../engine/promptBuilder';
 import { parseImportBundle } from '../engine/exporter';
+import { loadDraft } from '../engine/draft';
 
 const fadeUp = {
   initial: { opacity: 0, y: 26 },
@@ -58,6 +59,8 @@ const Home = () => {
   const viewHistoryEntry = useApp((s) => s.viewHistoryEntry);
   const deleteHistoryEntry = useApp((s) => s.deleteHistoryEntry);
   const fileRef = useRef<HTMLInputElement>(null);
+  // 有未完成草稿时点开始会先弹"继续绘制？"询问 —— 按钮文案如实预告
+  const [hasDraft] = useState(() => loadDraft() !== null);
 
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -72,7 +75,7 @@ const Home = () => {
   };
 
   return (
-    <main>
+    <main id="main">
       <div className="shell">
         {/* ===== Hero ===== */}
         <section className="hero">
@@ -86,7 +89,7 @@ const Home = () => {
             <p className="hero__slogan">探索的终点，是<em>继续探索</em></p>
             <div className="hero__cta-row">
               <button className="btn btn--brass" onClick={startQuiz}>
-                {results ? '重新绘制星图' : '开始绘制我的星图'}
+                {hasDraft ? '继续未完成的星图' : results ? '重新绘制星图' : '开始绘制我的星图'}
               </button>
               {results && (
                 <button className="btn btn--ghost" onClick={() => setStage('results')}>
@@ -131,7 +134,9 @@ const Home = () => {
                   <button className="history-row__main" onClick={() => viewHistoryEntry(h.id)}>
                     <span className="history-row__code">{h.hollandCode}</span>
                     <span className="history-row__date">{formatHistoryDate(h.finishedAt)}</span>
-                    <span className="history-row__careers">
+                    <span
+                      className="history-row__careers"
+                      title={h.topCareers.map((c) => `${c.name} ${c.match}`).join(' · ')}>
                       {h.topCareers.map((c) => `${c.name} ${c.match}`).join(' · ')}
                     </span>
                   </button>

@@ -31,7 +31,9 @@ const CameraRig = ({ settleDist }: { settleDist: number }) => {
   const phase = useIntro((s) => s.phase);
   const snapSeq = useIntro((s) => s.snapSeq);
 
-  const flyT = useRef(0);
+  // 飞入进度用墙钟（getElapsedTime）而非帧累积 delta —— 标签页挂起时 rAF 冻结
+  // 但 setTimeout 驱动的 phase 照走；墙钟让回前台后相机位置与 phase 保持一致
+  const flyT0 = useRef<number | null>(null);
   const driftT0 = useRef<number | null>(null);
   const shakeT = useRef(0);
   const lastSnap = useRef(useIntro.getState().snapSeq);
@@ -54,8 +56,9 @@ const CameraRig = ({ settleDist }: { settleDist: number }) => {
     }
 
     if (phase === 'flyin') {
-      flyT.current = Math.min(1, flyT.current + d / FLY_DUR);
-      const z = THREE.MathUtils.lerp(INTRO_FAR, settleDist, easeInOutQuart(flyT.current));
+      if (flyT0.current === null) flyT0.current = t;
+      const flyT = Math.min(1, (t - flyT0.current) / FLY_DUR);
+      const z = THREE.MathUtils.lerp(INTRO_FAR, settleDist, easeInOutQuart(flyT));
       camera.position.set(jx, jy, z);
       camera.lookAt(ORIGIN);
       return;
@@ -80,12 +83,32 @@ interface Props { onFinish: () => void; }
 const IntroScene = ({ onFinish }: Props) => {
   const phase = useIntro((s) => s.phase);
   const [leaving, setLeaving] = useState(false);
-  const { settleDist, titleWidth } = useMemo(layout, []);
+  // 「跳过」按钮前 1s 是透明的 —— 此时不可被 Tab 聚焦，避免焦点落到不可见控件上
+  const [skipReady, setSkipReady] = useState(false);
+  // 播放中途旋转屏幕/改窗口尺寸时重算停泊距与标题宽度（rAF 合帧即可，量很小）
+  const [{ settleDist, titleWidth }, setDims] = useState(layout);
+  useEffect(() => {
+    let raf = 0;
+    const onResize = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() =>
+        setDims((prev) => {
+          const next = layout();
+          return next.settleDist === prev.settleDist && next.titleWidth === prev.titleWidth
+            ? prev : next;
+        }));
+    };
+    window.addEventListener('resize', onResize);
+    return () => { window.removeEventListener('resize', onResize); cancelAnimationFrame(raf); };
+  }, []);
 
   const hasWebGL = useMemo(() => {
     try {
       const c = document.createElement('canvas');
-      return !!(c.getContext('webgl2') || c.getContext('webgl'));
+      // failIfMajorPerformanceCaveat：拦住 SwiftShader/远程桌面这类
+      // "探测通过却只有个位数帧率"的软件渲染设备，直接走降级
+      const attrs: WebGLContextAttributes = { failIfMajorPerformanceCaveat: true };
+      return !!(c.getContext('webgl2', attrs) || c.getContext('webgl', attrs));
     } catch { return false; }
   }, []);
 
@@ -99,12 +122,16 @@ const IntroScene = ({ onFinish }: Props) => {
     useIntro.setState({ phase: 'flyin' });
     const timers = [
       window.setTimeout(() => intro.emitWave(WAVE_SMALL), 200),
+      window.setTimeout(() => setSkipReady(true), 1000), // 与 CSS intro-fade-in 的 1s 延迟一致
       window.setTimeout(() => { intro.triggerSnap(); intro.emitWave(WAVE_BIG); }, SNAP_TIME * 1000),
       window.setTimeout(() => intro.setPhase('settle'), FLY_DUR * 1000 + 250),
     ];
     return () => timers.forEach(clearTimeout);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasWebGL]);
+
+  // 离场延迟句柄入清理组 —— 900ms 内被卸载（如错误边界接管）时不残留调用
+  const finishTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(finishTimer.current), []);
 
   const finish = () => {
     if (leaving) return;
@@ -112,7 +139,7 @@ const IntroScene = ({ onFinish }: Props) => {
     const intro = useIntro.getState();
     intro.setPhase('leaving');
     intro.emitWave(WAVE_BURST);
-    window.setTimeout(onFinish, 900);
+    finishTimer.current = window.setTimeout(onFinish, 900);
   };
 
   if (!hasWebGL) return null;
@@ -122,10 +149,19 @@ const IntroScene = ({ onFinish }: Props) => {
   return (
     <div className={`intro${leaving ? ' intro--leaving' : ''}`}>
       <Canvas
+        aria-hidden="true"
         dpr={[1, IS_MOBILE ? 1.5 : 1.75]}
         gl={{ powerPreference: 'high-performance', antialias: false, stencil: false }}
         camera={{ position: [0, 0, INTRO_FAR], fov: 60 }}
-        style={{ position: 'absolute', inset: 0 }}>
+        style={{ position: 'absolute', inset: 0 }}
+        onCreated={({ gl }) => {
+          // R3F 不自动恢复 WebGL context —— GPU 进程崩溃/驱动重置后画面会冻结，
+          // 直接退场进首页，把用户交还给可用的 DOM 界面
+          gl.domElement.addEventListener('webglcontextlost', (e) => {
+            e.preventDefault();
+            onFinish();
+          }, { once: true });
+        }}>
         <color attach="background" args={['#0f0c08']} />
         <Suspense fallback={null}>
           <IntroParticles titleWidth={titleWidth} />
@@ -136,7 +172,7 @@ const IntroScene = ({ onFinish }: Props) => {
         </EffectComposer>
       </Canvas>
 
-      <button className="intro__skip" onClick={finish}>跳过</button>
+      <button className="intro__skip" onClick={finish} tabIndex={skipReady ? 0 : -1}>跳过</button>
 
       <AnimatePresence>
         {showCopy && !leaving && (

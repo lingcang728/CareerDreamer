@@ -1,4 +1,5 @@
 import { buildPrompt, PROMPT_KINDS } from './promptBuilder';
+import { CATALOG_VERSION, sanitizeSnapshot } from './validate';
 import {
   ABILITY_META, DEALBREAKER_KEYS, DEALBREAKER_META, FIELD_MAP, RIASEC_KEYS, RIASEC_META, VALUE_META,
   type AbilityId, type Profile, type Results, type ScoredCareer, type ValueId,
@@ -17,7 +18,8 @@ export function downloadText(filename: string, text: string, mime: string) {
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  // 延迟吊销：个别旧内核/多线程下载器在 click 返回后才去读 URL，同步吊销会拿到死链
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 const dateLabel = (iso: string) => {
@@ -40,9 +42,9 @@ export function buildCareerReport(
     .map((k) => `${RIASEC_META[k].name} ${k} ${results.riasec[k]}`)
     .join(' / ');
   const codeDecode = results.hollandCode.split('')
-    .map((k) => `${RIASEC_META[k as keyof typeof RIASEC_META].name}型(${k})`)
+    .map((k) => `${RIASEC_META[k as keyof typeof RIASEC_META]?.name ?? k}型(${k})`)
     .join(' × ');
-  const valueLine = values.map((v, i) => `${i + 1}. ${VALUE_META[v].name}`).join('；') || '（未选择）';
+  const valueLine = values.map((v, i) => `${i + 1}. ${VALUE_META[v]?.name ?? v}`).join('；') || '（未选择）';
   const abilityLine = (Object.keys(ABILITY_META) as AbilityId[])
     .map((id) => `${ABILITY_META[id].name} ${abilities[id] ?? 3}/5`)
     .join('，');
@@ -82,7 +84,7 @@ export function buildCareerReport(
     '',
     `「${c.tagline}」`,
     '',
-    `- 细分领域：${FIELD_MAP[c.field].name}`,
+    `- 细分领域：${FIELD_MAP[c.field]?.name ?? c.field}`,
     `- 日常切片：${c.dayInLife}`,
     `- 匹配度：**${sc.match}/100**（兴趣同频 ${sc.parts.interest} · 价值契合 ${sc.parts.values} · 能力就绪 ${sc.parts.ability}）`,
     '- 为什么是这个分数：',
@@ -113,6 +115,8 @@ export interface ExportBundle {
   app: 'career-dreamer';
   version: 2;
   exportedAt: string;
+  /** 职业/领域目录指纹 —— 目录升版后旧文件会被识别为不兼容 */
+  catalog?: string;
   profile: Profile;
   values: ValueId[];
   abilities: Record<AbilityId, number>;
@@ -125,22 +129,27 @@ export function buildExportBundle(
   abilities: Record<AbilityId, number>,
   results: Results,
 ): ExportBundle {
-  return { app: 'career-dreamer', version: 2, exportedAt: new Date().toISOString(), profile, values, abilities, results };
+  return {
+    app: 'career-dreamer', version: 2, exportedAt: new Date().toISOString(),
+    catalog: CATALOG_VERSION, profile, values, abilities, results,
+  };
 }
 
-/** 解析导入文件；失败时抛出对用户可读的错误信息 */
+/**
+ * 解析导入文件；失败时抛出对用户可读的错误信息。
+ * 深度校验：信封之外还逐条核对 career.field/cluster/枚举值是否在当前目录中 ——
+ * 手改过的或旧版本导出的文件必须在这里被拦下，而不是放进渲染层崩溃。
+ */
 export function parseImportBundle(json: string): ExportBundle {
   let parsed: unknown;
   try { parsed = JSON.parse(json); } catch { throw new Error('导入失败：这不是有效的 JSON 文件'); }
   const b = parsed as Partial<ExportBundle>;
   if (b?.app !== 'career-dreamer') throw new Error('导入失败：这不是职启星导出的数据文件');
   if (b.version !== 2) throw new Error('导入失败：数据版本不兼容（需要 v2 测评数据）');
-  const r = b.results;
-  if (!r || typeof r.hollandCode !== 'string' || !r.riasec || !Array.isArray(r.clusters) || r.clusters.length === 0) {
-    throw new Error('导入失败：测评结果数据不完整');
+  if (b.catalog !== undefined && b.catalog !== CATALOG_VERSION) {
+    throw new Error('导入失败：数据版本不兼容（职业目录已更新）');
   }
-  if (!b.profile || !Array.isArray(b.values) || !b.abilities) {
-    throw new Error('导入失败：画像数据不完整');
-  }
-  return b as ExportBundle;
+  const clean = sanitizeSnapshot(b, { strict: true });
+  if (!clean) throw new Error('导入失败：测评结果数据不完整或与当前版本不兼容');
+  return { ...(b as ExportBundle), ...clean };
 }

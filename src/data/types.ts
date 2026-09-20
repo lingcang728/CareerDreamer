@@ -210,7 +210,7 @@ export interface ScoredCareer {
   match: number; // 0–100
   parts: { interest: number; values: number; ability: number };
   reasons: string[];
-  /** v1.2 避雷罗盘：命中的明显雷区描述（仅 intensity ≥ 2 的维度） */
+  /** v1.2 避雷罗盘：命中的雷区描述（凡扣分的命中都具名；intensity = 1 标注"程度较轻"） */
   risks?: string[];
   /** v1.2 避雷罗盘：已从 match 中扣除的分值 */
   riskPenalty?: number;
